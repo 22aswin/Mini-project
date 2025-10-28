@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Content Analyzer with Audio</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; border-radius: 15px; box-shadow: 0 20px 40px rgba(0,0,0,0.1); overflow: hidden; }
+        header { background: linear-gradient(90deg, #4b6cb7 0%, #182848 100%); color: white; padding: 30px; text-align: center; position: relative; }
+        h1 { font-size: 2.5em; margin-bottom: 10px; }
+        .subtitle { opacity: 0.9; font-size: 1.1em; }
+        .content { padding: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+        @media (max-width: 768px) { .content { grid-template-columns: 1fr; } }
+        .upload-section, .results-section { background: #f8f9fa; border-radius: 10px; padding: 25px; }
+        .upload-area { border: 3px dashed #4b6cb7; border-radius: 10px; padding: 40px 20px; text-align: center; margin-bottom: 20px; transition: all 0.3s; cursor: pointer; }
+        .upload-area:hover { background: #f0f4ff; border-color: #182848; }
+        .upload-icon { font-size: 50px; margin-bottom: 15px; }
+        .browse-btn { background: #4b6cb7; color: white; border: none; padding: 12px 25px; border-radius: 8px; font-size: 16px; cursor: pointer; transition: background 0.3s; margin: 10px; }
+        .browse-btn:hover { background: #3a5999; }
+        #fileInput { display: none; }
+        .file-info { margin: 15px 0; padding: 10px; background: #e9ecef; border-radius: 5px; font-size: 14px; }
+        .action-buttons { display: flex; gap: 15px; margin: 20px 0; }
+        button { padding: 12px 20px; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; transition: all 0.3s; }
+        #analyzeBtn { background: #28a745; color: white; flex: 2; }
+        #analyzeBtn:hover:not(:disabled) { background: #218838; }
+        #analyzeBtn:disabled { background: #6c757d; cursor: not-allowed; }
+        #resetBtn { background: #6c757d; color: white; flex: 1; }
+        #resetBtn:hover { background: #5a6268; }
+        .loading { display: none; text-align: center; padding: 20px; color: #4b6cb7; }
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #4b6cb7; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto 15px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .results { margin-top: 20px; }
+        .result-card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .result-card h3 { color: #182848; margin-bottom: 10px; border-bottom: 2px solid #4b6cb7; padding-bottom: 5px; }
+        .key-points { list-style-type: none; }
+        .key-points li { padding: 8px 0; border-bottom: 1px solid #eee; position: relative; padding-left: 25px; }
+        .key-points li:before { content: "✓"; color: #28a745; font-weight: bold; position: absolute; left: 0; }
+        .extracted-text { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; padding: 15px; max-height: 300px; overflow-y: auto; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+        .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 15px 0; }
+        .stat-card { background: white; padding: 15px; border-radius: 8px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .stat-value { font-size: 24px; font-weight: bold; color: #4b6cb7; }
+        .stat-label { font-size: 12px; color: #6c757d; margin-top: 5px; }
+        footer { text-align: center; padding: 20px; color: #6c757d; border-top: 1px solid #eee; }
+        .tab-buttons { display: flex; margin-bottom: 15px; border-bottom: 1px solid #dee2e6; }
+        .tab-btn { padding: 10px 20px; background: none; border: none; cursor: pointer; border-bottom: 3px solid transparent; transition: all 0.3s; }
+        .tab-btn.active { border-bottom: 3px solid #4b6cb7; color: #4b6cb7; font-weight: bold; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        /* Audio Controls */
+        .audio-controls { 
+            display: flex; 
+            gap: 10px; 
+            align-items: center; 
+            background: rgba(255,255,255,0.2); 
+            padding: 10px 15px; 
+            border-radius: 8px; 
+            margin-top: 10px; 
+            justify-content: center;
+        }
+        
+        #speakBtn, #stopBtn {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 5px;
+            background: #ff6b6b;
+            color: white;
+            cursor: pointer;
+            transition: background 0.3s;
+            font-size: 14px;
+        }
+        
+        #speakBtn:hover:not(:disabled) {
+            background: #ff5252;
+        }
+        
+        #speakBtn:disabled, #stopBtn:disabled {
+            background: #cccccc;
+            cursor: not-allowed;
+        }
+        
+        #stopBtn {
+            background: #6c757d;
+        }
+        
+        #stopBtn:hover:not(:disabled) {
+            background: #5a6268;
+        }
+        
+        .voice-option {
+            display: flex;
+            justify-content: space-between;
+        }
+        
+        .speaking-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #ff6b6b;
+            border-radius: 50%;
+            margin-right: 5px;
+            animation: pulse 1.5s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        .audio-settings {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+            display: none;
+        }
+        
+        .audio-settings label {
+            display: block;
+            margin: 5px 0;
+            font-size: 14px;
+        }
+        
+        .audio-settings input[type="range"] {
+            width: 100px;
+            vertical-align: middle;
+        }
+        
+        .audio-toggle {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>PDF Content Analyzer with Audio</h1>
+            <p class="subtitle">Upload a PDF to extract key points and listen to the summary</p>
+            <button class="audio-toggle" id="audioToggle">🔊 Audio Controls</button>
+        </header>
+        
+        <div class="content">
+            <div class="upload-section">
+                <div class="upload-area" id="dropZone">
+                    <div class="upload-icon">📄</div>
+                    <h3>Drag & Drop PDF File</h3>
+                    <p>or click to browse</p>
+                    <button class="browse-btn" id="browseBtn">Select PDF</button>
+                    <input type="file" id="fileInput" accept=".pdf">
+                </div>
+                
+                <div class="file-info" id="fileInfo">No file selected</div>
+                
+                <div class="action-buttons">
+                    <button id="analyzeBtn" disabled>Analyze PDF Content</button>
+                    <button id="resetBtn">Reset</button>
+                </div>
+                
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Reading PDF content... This may take a moment</p>
+                </div>
+                
+                <div class="stats" id="stats">
+                    <div class="stat-card">
+                        <div class="stat-value" id="pageCount">0</div>
+                        <div class="stat-label">Pages</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="wordCount">0</div>
+                        <div class="stat-label">Words</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="pointCount">0</div>
+                        <div class="stat-label">Key Points</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="results-section">
+                <!-- Language Selector -->
+                <div style="margin-bottom: 15px;">
+                    <label for="languageSelect"><strong>Translate to:</strong></label>
+                    <select id="languageSelect">
+                        <option value="en" selected>English</option>
+                        <option value="ta">தமிழ் (Tamil)</option>
+                        <option value="hi">हिन्दी (Hindi)</option>
+                        <option value="te">తెలుగు (Telugu)</option>
+                        <option value="ml">മലയാളം (Malayalam)</option>
+                        <option value="bn">বাংলা (Bengali)</option>
+                    </select>
+                </div>
+                
+                <!-- Audio Controls -->
+                <div class="audio-controls" id="audioControls">
+                    <button id="speakBtn" disabled>
+                        <span id="speak-text">🔊 Speak Summary</span>
+                    </button>
+                    <button id="stopBtn" disabled>
+                        <span id="stop-text">⏹️ Stop</span>
+                    </button>
+                    <select id="voiceSelect" style="display: none;"></select>
+                </div>
+                
+                <div class="audio-settings" id="audioSettings">
+                    <label>Speed: 
+                        <input type="range" id="rateControl" min="0.5" max="2" step="0.1" value="0.9">
+                        <span id="rateValue">0.9x</span>
+                    </label>
+                    <label>Pitch: 
+                        <input type="range" id="pitchControl" min="0.5" max="2" step="0.1" value="1">
+                        <span id="pitchValue">1</span>
+                    </label>
+                    <label>Volume: 
+                        <input type="range" id="volumeControl" min="0" max="1" step="0.1" value="1">
+                        <span id="volumeValue">100%</span>
+                    </label>
+                </div>
+
+                <div class="tab-buttons">
+                    <button class="tab-btn active" data-tab="keyPoints">Key Points</button>
+                    <button class="tab-btn" data-tab="fullText">Full Text</button>
+                    <button class="tab-btn" data-tab="analysis">Analysis</button>
+                </div>
+                
+                <div class="tab-content active" id="keyPointsTab">
+                    <div class="result-card">
+                        <h3>🔑 Key Points Extracted</h3>
+                        <ul class="key-points" id="keyPointsList">
+                            <li>Upload a PDF to see extracted key points</li>
+                        </ul>
+                    </div>
+                </div>
+                
+                <div class="tab-content" id="fullTextTab">
+                    <div class="result-card">
+                        <h3>📝 Extracted Text</h3>
+                        <div class="extracted-text" id="extractedText">
+                            The full text extracted from your PDF will appear here.
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="tab-content" id="analysisTab">
+                    <div class="result-card">
+                        <h3>📊 Content Analysis</h3>
+                        <div id="contentAnalysis">
+                            <p>Document analysis will be shown here after processing.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <footer>
+            <p>PDF Content Analyzer with Audio • Extracts text and reads it aloud</p>
+        </footer>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // DOM elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const browseBtn = document.getElementById('browseBtn');
+        const fileInfo = document.getElementById('fileInfo');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const loading = document.getElementById('loading');
+        const keyPointsList = document.getElementById('keyPointsList');
+        const extractedText = document.getElementById('extractedText');
+        const contentAnalysis = document.getElementById('contentAnalysis');
+        const pageCount = document.getElementById('pageCount');
+        const wordCount = document.getElementById('wordCount');
+        const pointCount = document.getElementById('pointCount');
+        const languageSelect = document.getElementById('languageSelect');
+        
+        // Audio elements
+        const speakBtn = document.getElementById('speakBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const voiceSelect = document.getElementById('voiceSelect');
+        const audioControls = document.getElementById('audioControls');
+        const audioSettings = document.getElementById('audioSettings');
+        const audioToggle = document.getElementById('audioToggle');
+        const rateControl = document.getElementById('rateControl');
+        const pitchControl = document.getElementById('pitchControl');
+        const volumeControl = document.getElementById('volumeControl');
+        const rateValue = document.getElementById('rateValue');
+        const pitchValue = document.getElementById('pitchValue');
+        const volumeValue = document.getElementById('volumeValue');
+        
+        // Application state
+        let currentFile = null;
+        let extractedContent = '';
+        let speechSynthesis = window.speechSynthesis;
+        let currentUtterance = null;
+        let voices = [];
+        let isSpeaking = false;
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            // Set up event listeners
+            browseBtn.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', handleFileSelect);
+            analyzeBtn.addEventListener('click', analyzePDF);
+            resetBtn.addEventListener('click', resetApp);
+            
+            // Tab functionality
+            document.querySelectorAll('.tab-btn').forEach(button => {
+                button.addEventListener('click', () => {
+                    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+                    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+                    button.classList.add('active');
+                    document.getElementById(button.dataset.tab + 'Tab').classList.add('active');
+                });
+            });
+
+            // Drag and drop
+            setupDragAndDrop();
+            
+            // Audio functionality
+            initAudio();
+            checkAudioSupport();
+            
+            // Audio settings controls
+            rateControl.addEventListener('input', () => {
+                rateValue.textContent = rateControl.value + 'x';
+            });
+            
+            pitchControl.addEventListener('input', () => {
+                pitchValue.textContent = pitchControl.value;
+            });
+            
+            volumeControl.addEventListener('input', () => {
+                volumeValue.textContent = Math.round(volumeControl.value * 100) + '%';
+            });
+            
+            // Audio toggle
+            audioToggle.addEventListener('click', () => {
+                audioSettings.style.display = audioSettings.style.display === 'none' ? 'block' : 'none';
+            });
+        });
+
+        // Setup drag and drop functionality
+        function setupDragAndDrop() {
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.style.background = '#f0f4ff';
+            });
+
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.style.background = '';
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.style.background = '';
+                if (e.dataTransfer.files[0]) {
+                    handleFileSelect({ target: { files: e.dataTransfer.files } });
+                }
+            });
+        }
+
+        // Handle file selection
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file && file.type === 'application/pdf') {
+                currentFile = file;
+                fileInfo.innerHTML = `<strong>Selected:</strong> ${file.name} (${formatFileSize(file.size)})`;
+                analyzeBtn.disabled = false;
+                dropZone.style.borderColor = '#28a745';
+            } else {
+                alert('Please select a valid PDF file.');
+            }
+        }
+
+        // Format file size
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // Extract text from PDF
+        async function extractTextFromPDF(file) {
+            return new Promise((resolve, reject) => {
+                const fileReader = new FileReader();
+                
+                fileReader.onload = function() {
+                    const typedArray = new Uint8Array(this.result);
+                    
+                    pdfjsLib.getDocument(typedArray).promise.then(pdf => {
+                        let fullText = '';
+                        const pages = [];
+                        
+                        // Store page count
+                        pageCount.textContent = pdf.numPages;
+                        
+                        // Extract text from each page
+                        for (let i = 1; i <= pdf.numPages; i++) {
+                            pages.push(pdf.getPage(i));
+                        }
+                        
+                        Promise.all(pages).then(pages => {
+                            const textExtracts = pages.map(page => 
+                                page.getTextContent().then(textContent => 
+                                    textContent.items.map(item => item.str).join(' ')
+                                )
+                            );
+                            
+                            Promise.all(textExtracts).then(texts => {
+                                fullText = texts.join(' ');
+                                resolve(fullText);
+                            });
+                        });
+                    }).catch(reject);
+                };
+                
+                fileReader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Translate function using Google Translate API (free)
+        async function translateText(text, targetLang) {
+            if (targetLang === "en") return text;
+            try {
+                const response = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`);
+                const data = await response.json();
+                return data[0].map(item => item[0]).join('');
+            } catch (error) {
+                console.error("Translation failed:", error);
+                return text + " [⚠ Translation unavailable]";
+            }
+        }
+
+        // Analyze PDF content and extract key points
+        async function analyzePDF() {
+            if (!currentFile) return;
+            
+            loading.style.display = 'block';
+            analyzeBtn.disabled = true;
+            keyPointsList.innerHTML = '<li>Extracting text from PDF...</li>';
+            
+            try {
+                // Extract text from PDF
+                extractedContent = await extractTextFromPDF(currentFile);
+                
+                if (!extractedContent.trim()) {
+                    throw new Error('No text could be extracted. Maybe a scanned document.');
+                }
+                
+                // Update word count
+                const words = extractedContent.split(/\s+/).filter(word => word.length > 0);
+                wordCount.textContent = words.length.toLocaleString();
+                
+                // Generate key points
+                const points = extractKeyPoints(extractedContent);
+                pointCount.textContent = points.length;
+
+                // Translation
+                const lang = languageSelect.value;
+                const translatedPoints = await Promise.all(points.map(p => translateText(p, lang)));
+                
+                // Display key points
+                keyPointsList.innerHTML = '';
+                translatedPoints.forEach(point => {
+                    const li = document.createElement('li');
+                    li.textContent = point;
+                    keyPointsList.appendChild(li);
+                });
+
+                // Display extracted text (translated)
+                const translatedText = await translateText(extractedContent.substring(0, 5000), lang);
+                extractedText.textContent = translatedText + (extractedContent.length > 5000 ? '... [Content truncated]' : '');
+
+                // Generate analysis
+                generateContentAnalysis(extractedContent);
+                
+                // Enable audio controls
+                speakBtn.disabled = false;
+                updateAudioUI();
+                
+            } catch (error) {
+                keyPointsList.innerHTML = `<li style="color: red;">Error: ${error.message}</li>`;
+                extractedText.textContent = `Error processing PDF: ${error.message}`;
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        // Extract key points from text
+        function extractKeyPoints(text) {
+            const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 10);
+            const words = text.toLowerCase().split(/\s+/);
+            
+            // Calculate word frequency
+            const wordFreq = {};
+            words.forEach(word => {
+                if (word.length > 3) { // Ignore short words
+                    wordFreq[word] = (wordFreq[word] || 0) + 1;
+                }
+            });
+            
+            // Score sentences based on important words
+            const importantWords = Object.keys(wordFreq)
+                .sort((a, b) => wordFreq[b] - wordFreq[a])
+                .slice(0, 20); // Top 20 most frequent words
+            
+            const scoredSentences = sentences.map((sentence, index) => {
+                let score = 0;
+                const sentenceWords = sentence.toLowerCase().split(/\s+/);
+                
+                // Score based on important words
+                importantWords.forEach(word => {
+                    if (sentenceWords.includes(word)) {
+                        score += wordFreq[word];
+                    }
+                });
+                
+                // Bonus for sentence length (medium-length sentences are often important)
+                const length = sentenceWords.length;
+                if (length > 8 && length < 25) score += 5;
+                
+                // Bonus for position (first sentences are often important)
+                if (index < 3) score += 10;
+                
+                return { sentence: sentence.trim(), score };
+            });
+            
+            // Get top scored sentences
+            const topSentences = scoredSentences
+                .filter(item => item.score > 0)
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 10) // Top 10 key points
+                .map(item => {
+                    // Clean up the sentence
+                    let cleanSentence = item.sentence.replace(/\s+/g, ' ').trim();
+                    // Capitalize first letter
+                    cleanSentence = cleanSentence.charAt(0).toUpperCase() + cleanSentence.slice(1);
+                    return cleanSentence + (cleanSentence.endsWith('.') ? '' : '.');
+                });
+            
+            return topSentences.length > 0 ? topSentences : 
+                ['The document contains text but no clear key points could be extracted.'];
+        }
+
+        // Generate content analysis
+        function generateContentAnalysis(text) {
+            const words = text.split(/\s+/).filter(word => word.length > 0);
+            const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
+            const paragraphs = text.split(/\n\s*\n/).filter(p => p.trim().length > 0);
+            
+            // Calculate word frequency for keywords
+            const wordFreq = {};
+            words.forEach(word => {
+                const cleanWord = word.toLowerCase().replace(/[^a-zA-Z0-9\u0B80-\u0BFF\u0900-\u097F\u0980-\u09FF]/g, '');
+                if (cleanWord.length > 3) wordFreq[cleanWord] = (wordFreq[cleanWord] || 0) + 1;
+            });
+            
+            const topWords = Object.entries(wordFreq)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10);
+            
+            const readingTime = Math.ceil(words.length / 200);
+            const avgSentenceLength = sentences.length > 0 ? (words.length / sentences.length).toFixed(1) : 0;
+            const avgParagraphLength = paragraphs.length > 0 ? (sentences.length / paragraphs.length).toFixed(1) : 0;
+            
+            let html = `
+                <div class="stats">
+                    <div class="stat-card">
+                        <div class="stat-value">${readingTime} min</div>
+                        <div class="stat-label">Reading Time</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${avgSentenceLength}</div>
+                        <div class="stat-label">Avg. Sentence Length</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${avgParagraphLength}</div>
+                        <div class="stat-label">Avg. Paragraph Length</div>
+                    </div>
+                </div>
+                <h4>Top Keywords</h4>
+                <p>${topWords.map(([w, c]) => `${w} (${c})`).join(', ')}</p>
+                <h4>Content Characteristics</h4>
+            `;
+            
+            if (text.includes('Introduction') || text.includes('Summary')) {
+                html += `<p>Document appears to be structured with sections.</p>`;
+            }
+            if (text.length > 10000) {
+                html += `<p>This is a lengthy document with detailed information.</p>`;
+            }
+            if (text.includes('http://') || text.includes('https://')) {
+                html += `<p>Contains references to external resources or links.</p>`;
+            }
+            
+            contentAnalysis.innerHTML = html;
+        }
+
+        // Reset application
+        function resetApp() {
+            currentFile = null;
+            extractedContent = '';
+            fileInput.value = '';
+            fileInfo.innerHTML = 'No file selected';
+            analyzeBtn.disabled = true;
+            loading.style.display = 'none';
+            
+            // Reset results
+            keyPointsList.innerHTML = '<li>Upload a PDF to see extracted key points</li>';
+            extractedText.textContent = 'The full text extracted from your PDF will appear here.';
+            contentAnalysis.innerHTML = '<p>Document analysis will be shown here after processing.</p>';
+            
+            // Reset stats
+            pageCount.textContent = '0';
+            wordCount.textContent = '0';
+            pointCount.textContent = '0';
+            
+            // Reset UI
+            dropZone.style.borderColor = '#4b6cb7';
+            
+            // Reset audio
+            stopSpeaking();
+            speakBtn.disabled = true;
+            stopBtn.disabled = true;
+            updateAudioUI();
+            
+            // Reset to first tab
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            document.querySelector('.tab-btn').classList.add('active');
+            document.getElementById('keyPointsTab').classList.add('active');
+        }
+
+        // Audio functionality
+        function initAudio() {
+            // Load available voices
+            loadVoices();
+            
+            // Refresh voices when they are loaded
+            speechSynthesis.onvoiceschanged = loadVoices;
+            
+            // Event listeners for audio buttons
+            speakBtn.addEventListener('click', speakSummary);
+            stopBtn.addEventListener('click', stopSpeaking);
+        }
+
+        // Load available voices
+        function loadVoices() {
+            voices = speechSynthesis.getVoices();
+            voiceSelect.innerHTML = '';
+            
+            // Filter voices by language and create options
+            const currentLang = languageSelect.value;
+            const langCodes = {
+                'en': ['en-US', 'en-GB', 'en-AU'],
+                'ta': ['ta-IN'],
+                'hi': ['hi-IN'],
+                'te': ['te-IN'],
+                'ml': ['ml-IN'],
+                'bn': ['bn-IN']
+            };
+            
+            const targetCodes = langCodes[currentLang] || [currentLang];
+            
+            voices.forEach(voice => {
+                if (targetCodes.some(code => voice.lang.startsWith(code))) {
+                    const option = document.createElement('option');
+                    option.value = voice.name;
+                    option.textContent = `${voice.name} (${voice.lang})`;
+                    option.className = 'voice-option';
+                    voiceSelect.appendChild(option);
+                }
+            });
+            
+            // Show voice selection if multiple voices available
+            voiceSelect.style.display = voices.length > 1 ? 'block' : 'none';
+        }
+
+        // Speak the summary
+        function speakSummary() {
+            if (isSpeaking) return;
+            
+            const keyPoints = Array.from(keyPointsList.querySelectorAll('li'))
+                .map(li => li.textContent)
+                .filter(text => !text.includes('Upload a PDF') && !text.includes('Extracting text'));
+            
+            if (keyPoints.length === 0) {
+                alert('No summary available to speak. Please analyze a PDF first.');
+                return;
+            }
+            
+            const summaryText = keyPoints.join('. ');
+            const selectedVoice = voices.find(voice => voice.name === voiceSelect.value);
+            const voice = selectedVoice || voices.find(voice => 
+                voice.lang.startsWith(languageSelect.value)) || voices[0];
+            
+            // Create and configure utterance
+            currentUtterance = new SpeechSynthesisUtterance(summaryText);
+            currentUtterance.voice = voice;
+            currentUtterance.rate = parseFloat(rateControl.value);
+            currentUtterance.pitch = parseFloat(pitchControl.value);
+            currentUtterance.volume = parseFloat(volumeControl.value);
+            
+            // Event handlers
+            currentUtterance.onstart = () => {
+                isSpeaking = true;
+                updateAudioUI();
+                speakBtn.innerHTML = '<span class="speaking-indicator"></span>Speaking...';
+            };
+            
+            currentUtterance.onend = () => {
+                isSpeaking = false;
+                updateAudioUI();
+                speakBtn.innerHTML = '🔊 <span id="speak-text">Speak Summary</span>';
+            };
+            
+            currentUtterance.onerror = (event) => {
+                console.error('Speech synthesis error:', event);
+                isSpeaking = false;
+                updateAudioUI();
+                alert('Error with speech synthesis. Please try again.');
+            };
+            
+            // Start speaking
+            speechSynthesis.speak(currentUtterance);
+            updateAudioUI();
+        }
+
+        // Stop speaking
+        function stopSpeaking() {
+            if (speechSynthesis.speaking) {
+                speechSynthesis.cancel();
+                isSpeaking = false;
+                updateAudioUI();
+                speakBtn.innerHTML = '🔊 <span id="speak-text">Speak Summary</span>';
+            }
+        }
+
+        // Update audio control states
+        function updateAudioUI() {
+            speakBtn.disabled = isSpeaking || !currentFile;
+            stopBtn.disabled = !isSpeaking;
+            
+            if (isSpeaking) {
+                speakBtn.innerHTML = '<span class="speaking-indicator"></span>Speaking...';
+            } else {
+                speakBtn.innerHTML = '🔊 <span id="speak-text">Speak Summary</span>';
+            }
+        }
+
+        // Check browser support for speech synthesis
+        function checkAudioSupport() {
+            if (!('speechSynthesis' in window)) {
+                speakBtn.disabled = true;
+                speakBtn.title = 'Speech synthesis not supported in your browser';
+                console.warn('Speech Synthesis not supported in this browser.');
+                audioControls.style.display = 'none';
+            }
+        }
+
+        // Update voices when language changes
+        languageSelect.addEventListener('change', () => {
+            loadVoices();
+        });
+    </script>
+</body>
+</html>
